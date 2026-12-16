@@ -119,7 +119,17 @@ writing is short and looks complete — that happened today, and a 1.35 MB page 
 
 ## 7. Open items
 
-- Pay Decoder: real service worker, `version.txt`, manifest, offline (§4, §5).
+- ~~Pay Decoder: real service worker, `version.txt`, manifest, offline.~~ **Done, build 138.**
+  It now registers `./sw.js` at scope `./`, caches its shell and the cdnjs pdf.js/xlsx
+  libraries, and survives a reload with the network down. `version.txt` and
+  `manifest.webmanifest` added. Its updater was rebuilt to match CargoDecode's: it reads
+  `version.txt` rather than re-downloading 550 KB to find one string, it downloads the
+  replacement BEFORE discarding the cache, every fetch is time-boxed, and the loop guard is
+  a counter rather than a look at the address bar — the old `?v=` sniff would have frozen
+  updates permanently once that query got baked into an installed app's start URL.
+- `bump.js` added to the Pay Decoder repo. Run `node bump.js 139` instead of editing the
+  three version places by hand; it refuses to write a page with a syntax error or a
+  duplicate element id. CargoDecode has `build.js` for the same reason.
 - CargoDecode `allow.json` is 30 hashes ahead of the October seniority list. Regenerating
   revokes access for anyone who has left. Owner's call — and both repos change together.
 - Cross-links exist both ways: CargoDecode -> `../Aero-Pay-Decoder/` (banner under the
