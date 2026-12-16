@@ -3,7 +3,7 @@
 Two apps, two repos, two Claude chats, one set of users. The chats cannot talk to each
 other, so this file is the contract. **Read it before editing either app.**
 
-Last verified: 2026-12-15, against AeroDecode v24.4 and Pay Decoder build 137.
+Last verified: 2026-12-16, against AeroDecode v24.4 and Pay Decoder build 138.
 
 ---
 
@@ -122,4 +122,9 @@ writing is short and looks complete — that happened today, and a 1.35 MB page 
 - Pay Decoder: real service worker, `version.txt`, manifest, offline (§4, §5).
 - CargoDecode `allow.json` is 30 hashes ahead of the October seniority list. Regenerating
   revokes access for anyone who has left. Owner's call — and both repos change together.
-- No link back from Pay Decoder to CargoDecode. The promotion is one-way.
+- Cross-links exist both ways: CargoDecode -> `../Aero-Pay-Decoder/` (banner under the
+  header), Pay Decoder -> `../AeroDecode/` (back-link under its nav). An earlier draft of
+  this file said the promotion was one-way; that was wrong.
+- Pay Decoder footer now carries the same support route as CargoDecode (Report an issue,
+  Suggest a feature, Sign out, build stamp, CargoAeroData@gmail.com) as of build 138.
+  Its footer "Report an issue" drives the app's OWN reporter, which can attach audit data.
