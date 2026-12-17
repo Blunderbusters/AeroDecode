@@ -1820,6 +1820,7 @@
         <button class="segbtn" data-dcrew="3">3</button>
         <button class="segbtn" data-dcrew="4">4</button></span></div>
       <div class="cr-row"><div class="crk">Article 33 — Hostile / Infectious Disease / DOT Exemption 7573</div><button class="segbtn" id="duHost">Off</button></div>
+      <div class="cr-row" id="duUlrRow" style="display:none"><div class="crk">ULR — single flight scheduled over 16:00 block time (Art. 12.D.1.c.v)</div><button class="segbtn" id="duUlr">Off</button></div>
       <div class="cr-grid" style="margin-top:12px">
         <div><div class="crk">Operational limit (HH:MM)</div><input id="duLimit" class="crin" placeholder="20:00" value="20:00"></div>
         <div><div class="crk">OFP flight time (HH:MM)</div><input id="duFlt" class="crin" placeholder="15:45"></div>
@@ -6465,8 +6466,11 @@
       r.scheduled=18.0; r.operational=20.0;
       r.cite='CBA Art. 12.D.1.c — four-person (heavy) crew';
       r.note='The limit applies whether operating, or any combination of operating and deadheading within the duty period.';
+      if(opts.ulr){ r.scheduled=20.0; r.operational=22.0;
+        r.cite='CBA Art. 12.D.1.c.v — Ultra Long Range (ULR): a single flight scheduled to exceed 16:00 block time';
+        r.note='ULR: 20:00 scheduled, maximum of one (1) landing; operational extension to 22:00. ULR block-to-block pays a 125% premium on top of all other credit and does not offset guarantee (Art. 12.D.1.c.v).'; }
       if(opts.article33){ r.scheduled=20.0; r.operational=22.0;
-        r.cite='CBA Art. 12.D.1.c — Article 33 (Hostile / Infectious Disease / DOT Exemption 7573)';
+        r.cite='CBA Art. 12.D.1.c.iii — Hostile / Infectious Disease Area (Article 33 / DOT Exemption 7573)';
         r.note='Hostile or Infectious Disease Area: 20:00 scheduled with a maximum of two landings (three if two are scheduled to occur in the area).'; }
     }
     /* The +4 is ALREADY in the table: resFlt is min(16, sched+4) in every band, exactly.
@@ -7885,7 +7889,7 @@
   'use strict';
   var $=function(s){return document.querySelector(s)};
   var input=$('#input'), out=$('#output'), spin=$('#spin'), ocrPill=$('#ocrPill');
-  var BUILD='v24.4 · 2026-12-15';
+  var BUILD='v24.5 · 2026-12-17';
   /* Published deliberately. The rescue panel needs to report the running version even when
      the rest of the app has fallen over, and reading it back out of the page text is what
      broke the updater. */
@@ -9220,7 +9224,7 @@
       duPost=$('#duPost'), duTaxiIn=$('#duTaxiIn'), duOut=$('#duOut'), duNote=$('#duNote');
   /* Shares the crew complement with the Fatigue tab. Two screens defaulting differently
      showed the same pilot two different duty limits on the same day. */
-  var duCrew=3, duHostile=false;
+  var duCrew=3, duHostile=false, duUlr=false;
   try{ var _dc=+localStorage.getItem('ad_dpcrew'); if(_dc>=2&&_dc<=4) duCrew=_dc; }catch(e){}
   function duHM(s){ s=(s||'').trim(); if(!s)return null;
     if(s.indexOf(':')>-1){ var a=s.split(':'); return (parseInt(a[0],10)||0)*60+(parseInt(a[1],10)||0); }
@@ -9269,7 +9273,10 @@
         bn.style.color='var(--warn)';
       } else bn.innerHTML='';
     }
-    var c=CBA.dutyLimits(duCrew, repH, {article33:duHostile});
+    if(duCrew!==4) duUlr=false;
+    var _ur=$('#duUlrRow'); if(_ur) _ur.style.display=(duCrew===4?'':'none');
+    var _ub=$('#duUlr'); if(_ub){ _ub.textContent=duUlr?'On':'Off'; _ub.classList.toggle('on',duUlr); }
+    var c=CBA.dutyLimits(duCrew, repH, {article33:duHostile, ulr:duUlr});
     /* Only overwrite the limit box when the app itself owns the value. Typing a correction
        in there and then fixing a typo in the report time silently reverted the correction. */
     if(!duLimit.dataset.userset) duLimit.value=duFmtH(c.operational);
@@ -9288,6 +9295,7 @@
       duSetLimit(); };
   });
   $('#duHost').onclick=function(){ duHostile=!duHostile; this.textContent=duHostile?'On':'Off'; this.classList.toggle('on',duHostile); duSetLimit(); };
+  var _duUlrBtn=$('#duUlr'); if(_duUlrBtn) _duUlrBtn.onclick=function(){ duUlr=!duUlr; this.textContent=duUlr?'On':'Off'; this.classList.toggle('on',duUlr); duSetLimit(); };
   function duLoadFromOfp(){
     if(typeof flTrip!=='undefined' && flTrip && flTrip.str){
       duFlt.value=flTrip.str.replace('.',':');
@@ -9355,7 +9363,7 @@
     duRenderTimeline({report:report,limit:limit,taxiOut:taxiOut,flt:flt,taxiIn:taxiIn,post:post,maxOff:maxOff,maxIn:maxIn,maxTd:maxTd,latt:latt,labt:labt});
     duCountdownRender();
     $('#duCopy').onclick=function(){
-      var L=['DUTY LIMIT — LATT/LABT','Report '+duZ(report)+' + '+duHMlabel(limit)+' limit ('+duCrew+'-crew'+(duHostile?' Art.33':'')+')',
+      var L=['DUTY LIMIT — LATT/LABT','Report '+duZ(report)+' + '+duHMlabel(limit)+' limit ('+duCrew+'-crew'+(duUlr?' ULR':'')+(duHostile?' Art.33':'')+')',
         'Max duty-off '+duZ(maxOff)+'  block-in '+duZ(maxIn)+'  touchdown '+duZ(maxTd),
         'LATT (wheels-up by): '+duZ(latt)]; if(labt!=null) L.push('LABT (block-out by): '+duZ(labt));
       if(navigator.clipboard)navigator.clipboard.writeText(L.join('\n')); this.textContent='Copied ✓'; var b=this; setTimeout(function(){b.textContent='Copy';},1300);
