@@ -3,7 +3,7 @@
 Two apps, two repos, two Claude chats, one set of users. The chats cannot talk to each
 other, so this file is the contract. **Read it before editing either app.**
 
-Last verified: 2026-12-16, against AeroDecode v24.4 and Pay Decoder build 138.
+Last verified: 2026-12-17, against AeroDecode v24.4 and Pay Decoder build 141.
 
 ---
 
@@ -26,9 +26,33 @@ Verified today: 35 `ad_*` keys in CargoDecode, and the only key both apps touch 
 
 ## 2. Sign-in is shared, and must stay shared
 
-Both apps carry the same gate: same salt, the same 2,701 allowlist hashes, and the same
-`ad_unlock` key. Sign into either and you are signed into both — which is what the banner
-promises.
+Both apps carry the same gate, the same 2,701 allowlist hashes and the same `ad_unlock`
+key. Sign into either and you are signed into both — which is what the banner promises.
+
+**Correction (2026-12-17): until build 140 the two salts were NOT the same.** An earlier
+version of this file said they were. That claim came from comparing only the first eight
+characters of each salt string — they share a prefix and diverge after it:
+
+```
+CargoDecode  ADX::roster::795b5bdabcbc29ea
+Pay Decoder  ADX::roster::0bd08bf174ea-2026   (wrong, through build 139)
+```
+
+Sign-in still worked in both apps, because `ad_unlock` stores the raw employee number and
+each app re-hashes it with its own salt. What broke was everything downstream of the hash:
+the same person produced two different ids, so the owner Usage card counted them twice and
+could never put a name to a Pay Decoder row — the allowlist it was checked against was
+hashed with the other salt.
+
+**CargoDecode's salt is the single source. Pay Decoder adopted it at build 140.**
+Verified by running each app's gate script in an isolated context:
+`AEROGATE.idHash('457414')` returns `8a53aa885a4c45bb` in both, `validate('457414')`
+returns `{ok:true}` in both, and both allowlists hash to the same `adc0f1bba1011b66`.
+
+**Rule: verify a salt by comparing the whole string, never a prefix.**
+The four Usage rows that reported `build 137` were hashed with the old salt and stay
+permanently unnameable. Nothing can recover them; they age out of the 7- and 30-day
+windows on their own.
 
 **Rule: the allowlist changes in both repos in the same push, or in neither.** If one app
 regenerates `allow.json` from a newer seniority list and the other does not, the same
@@ -44,17 +68,18 @@ Both report to `cargodecode.aeroscribe.workers.dev/hit`, so the owner Usage card
 people from both apps in one table.
 
 They are told apart by the version string: CargoDecode sends `v24.4 · 2026-12-15`,
-Pay Decoder sends `build 137`.
+Pay Decoder sends `build 141`.
 
 They are counted separately because the throttle keys are namespaced — `ad_b*` against
 `adp_b*`. If those were shared, whichever app you opened first each day would claim the
 day and swallow the other's opens. They are not shared. **Do not "simplify" them.**
 
 **Consequence worth knowing:** the Usage card's person count is the union of both apps.
-A row is one person, not one app. As of today no row reports `build 137`, because the
-Pay Decoder link never reached anyone's phone (see §5).
+A row is one person, not one app — but only from build 140 onward. The four rows reporting
+`build 137` were hashed with the old Pay Decoder salt (§2), so up to four of the 143 people
+on the card today are the same person counted twice.
 
-## 4. Pay Decoder has no offline support — its service worker never registers
+## 4. Pay Decoder had no offline support — fixed at build 138
 
 Pay Decoder builds its worker as a string and registers it from a `blob:` URL:
 
@@ -101,7 +126,12 @@ was current, and never fetched. The banner was live and invisible.
 `build.js` derives the other two from `BUILD` automatically — editing the built file by
 hand bypasses that, so do it by hand too.
 
-Pay Decoder has no `version.txt` at all, so it has no update path. Adding one is part of §4.
+Pay Decoder now has all three. Run `node bump.js <n>` rather than editing them by hand.
+This bit a second time on 2026-12-17: the salt swap moved `BUILD` and `version.txt` to
+build 140 but left `V='paydecoder-build-138'` in `sw.js`. Nothing had shipped yet, so no
+user saw it, but a published build 140 would have told every phone an update was available
+and then served it the cached build-138 page forever. Caught before the push and realigned
+by bumping all three to 141.
 
 ## 6. Editing the same folders from two chats
 
@@ -130,6 +160,9 @@ writing is short and looks complete — that happened today, and a 1.35 MB page 
 - `bump.js` added to the Pay Decoder repo. Run `node bump.js 139` instead of editing the
   three version places by hand; it refuses to write a page with a syntax error or a
   duplicate element id. CargoDecode has `build.js` for the same reason.
+- The two allowlists are byte-identical (`adc0f1bba1011b66`, 2,701 entries) but that was
+  checked by hashing the strings, not by resolving them against a seniority list. Whether
+  both lists cover the same 2,701 people cannot be proved without it.
 - CargoDecode `allow.json` is 30 hashes ahead of the October seniority list. Regenerating
   revokes access for anyone who has left. Owner's call — and both repos change together.
 - Cross-links exist both ways: CargoDecode -> `../Aero-Pay-Decoder/` (banner under the
