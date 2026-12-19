@@ -1,9 +1,10 @@
 # CargoDecode ↔ Crew Pay Decoder — how the two apps fit together
 
-Two apps, two repos, two Claude chats, one set of users. The chats cannot talk to each
-other, so this file is the contract. **Read it before editing either app.**
+Two apps, two repos, one set of users. Sessions editing them cannot talk to each other,
+so this file is the contract. **Read it before editing either app.**
 
-Last verified: 2026-12-17, against AeroDecode v24.4 and Pay Decoder build 141.
+Last verified: 2026-12-19, against AeroDecode `v24.6 · 2026-12-17` and Pay Decoder `build 142`.
+Both repos clean and in sync with `origin/main` at that time.
 
 ---
 
@@ -21,91 +22,104 @@ the other.
 **Rule: namespace every key.** CargoDecode owns `ad_*`. Pay Decoder owns `adp_*`.
 The only key either may read or write outside its own prefix is `ad_unlock`.
 
-Verified today: 35 `ad_*` keys in CargoDecode, and the only key both apps touch is
-`ad_unlock`. That is correct. Keep it that way.
+Verified: the only key both apps touch is `ad_unlock`. Keep it that way.
 
 ## 2. Sign-in is shared, and must stay shared
 
-Both apps carry the same gate, the same 2,701 allowlist hashes and the same `ad_unlock`
-key. Sign into either and you are signed into both — which is what the banner promises.
+Both apps carry the same gate: the same salt, the same allowlist, the same `masterHashes`,
+and the same `ad_unlock` key. Sign into either and you are signed into both — which is what
+the cross-link banner promises.
 
-**Correction (2026-12-17): until build 140 the two salts were NOT the same.** An earlier
-version of this file said they were. That claim came from comparing only the first eight
-characters of each salt string — they share a prefix and diverge after it:
+Verified 2026-12-19 by running each app's gate script in an isolated context, not by eye:
 
 ```
-CargoDecode  ADX::roster::795b5bdabcbc29ea
-Pay Decoder  ADX::roster::0bd08bf174ea-2026   (wrong, through build 139)
+salt            ADX::roster::795b5bdabcbc29ea   (both)
+allowlist       2,671 hashes, sha aa69314dea0c5b61, byte-identical in both
+masterHashes    ['585e5d9f71576232','177b8a553d0d2c52']   (both)
+idHash('457414')  8a53aa885a4c45bb   in both       validate -> {ok:true} in both
 ```
 
-Sign-in still worked in both apps, because `ad_unlock` stores the raw employee number and
-each app re-hashes it with its own salt. What broke was everything downstream of the hash:
-the same person produced two different ids, so the owner Usage card counted them twice and
-could never put a name to a Pay Decoder row — the allowlist it was checked against was
-hashed with the other salt.
+### The salt history, so nobody "repairs" the wrong app
 
-**CargoDecode's salt is the single source. Pay Decoder adopted it at build 140.**
-Verified by running each app's gate script in an isolated context:
-`AEROGATE.idHash('457414')` returns `8a53aa885a4c45bb` in both, `validate('457414')`
-returns `{ok:true}` in both, and both allowlists hash to the same `adc0f1bba1011b66`.
+**CargoDecode has never been re-salted.** `git log -S"ADX::roster::"` returns exactly one
+commit in AeroDecode's entire history — the one that introduced the salt — and it has not
+changed since. The divergence was on the Pay Decoder side:
 
-**Rule: verify a salt by comparing the whole string, never a prefix.**
-The four Usage rows that reported `build 137` were hashed with the old salt and stay
-permanently unnameable. Nothing can recover them; they age out of the 7- and 30-day
-windows on their own.
+```
+CargoDecode  ADX::roster::795b5bdabcbc29ea     always
+Pay Decoder  ADX::roster::0bd08bf174ea-2026    through commit cbc4f51
+Pay Decoder  ADX::roster::795b5bdabcbc29ea     from commit a4e3ba1 (build 141) onward
+```
 
-**Rule: the allowlist changes in both repos in the same push, or in neither.** If one app
-regenerates `allow.json` from a newer seniority list and the other does not, the same
-employee number is accepted by one app and refused by the other. CargoDecode's allowlist is
-currently 30 hashes ahead of the October seniority list; Pay Decoder matches it exactly.
+An earlier version of this file claimed the two salts already matched. That claim came from
+comparing only the first eight characters — they share a prefix and diverge after it.
+**Rule: compare the whole string, or better, hash the gate block. Never a prefix.**
 
-Only CargoDecode carries the owner master hashes. Pay Decoder has none, so the owner signs
-in there with an employee number like anyone else.
+Sign-in worked in both apps even while the salts differed, because `ad_unlock` stores the
+raw employee number and each app re-hashes it locally. What broke was everything downstream
+of the hash: one person produced two different ids, so the owner Usage card counted them
+twice and could never put a name to a Pay Decoder row. The four rows that reported
+`build 137` were hashed with the old salt and are permanently unnameable. Nothing recovers
+them; they age out of the 7- and 30-day windows on their own.
+
+### Two things to keep in mind
+
+**The allowlist changes in both repos in the same push, or in neither.** If one app
+regenerates from a newer seniority list and the other does not, the same employee number is
+accepted by one app and refused by the other. Both were regenerated together on 2026-12-17
+and now hold 2,671 hashes, matching the October seniority list. The previous 2,701-entry
+list was 30 ahead of that roster; regenerating revoked those 30.
+
+**Still unproven:** the two allowlists are byte-identical, but that was established by
+hashing the strings, not by resolving 2,671 hashes back to a roster. Same bytes, yes. Same
+people, unverified — and unprovable without the seniority list, which is never committed.
+
+**`masterHashes` is now in the Pay Decoder too**, which it was not before build 141. The
+owner code opens both apps, and the Pay Decoder holds pay and audit data. That followed as
+a side effect of making the gates identical rather than as a decision; it is worth being a
+deliberate one.
 
 ## 3. Usage reporting is shared, and already correct
 
 Both report to `cargodecode.aeroscribe.workers.dev/hit`, so the owner Usage card shows
-people from both apps in one table.
+people from both apps in one table. CargoDecode additionally uses `/who` (the owner lookup,
+needs the view key) and `/cal`.
 
-They are told apart by the version string: CargoDecode sends `v24.4 · 2026-12-15`,
-Pay Decoder sends `build 141`.
+They are told apart by the version string: CargoDecode sends `v24.6 · 2026-12-17`,
+Pay Decoder sends `build 142`.
 
 They are counted separately because the throttle keys are namespaced — `ad_b*` against
-`adp_b*`. If those were shared, whichever app you opened first each day would claim the
-day and swallow the other's opens. They are not shared. **Do not "simplify" them.**
+`adp_b*`. If those were shared, whichever app you opened first each day would claim the day
+and swallow the other's opens. **Do not "simplify" them.**
 
-**Consequence worth knowing:** the Usage card's person count is the union of both apps.
-A row is one person, not one app — but only from build 140 onward. The four rows reporting
-`build 137` were hashed with the old Pay Decoder salt (§2), so up to four of the 143 people
-on the card today are the same person counted twice.
+Cloudflare KV free tier is 1,000 writes/day and the beacon writes once per person per day,
+so the headroom is roughly 1,000 daily actives across both apps combined.
 
-## 4. Pay Decoder had no offline support — fixed at build 138
+**The Usage card's person count is the union of both apps.** A row is one person, not one
+app — but only from build 141 onward, for the salt reason in §2.
 
-Pay Decoder builds its worker as a string and registers it from a `blob:` URL:
+## 4. Pay Decoder offline support — fixed at build 138, do not revert it
+
+The original worker was built as a string and registered from a `blob:` URL:
 
 ```js
 navigator.serviceWorker.register(URL.createObjectURL(new Blob([sw],{type:'text/javascript'})))
 ```
 
-Browsers reject this. Tested in Chromium today:
+Browsers reject this outright:
 
 ```
 TypeError: Failed to register a ServiceWorker:
 The URL protocol of the script ('blob:...') is not supported.
 ```
 
-It is wrapped in `.catch(function(){})` inside a `try`, so it fails **silently**. The app
-looks fine and has no offline capability at all. The repo has no `sw.js`, no `version.txt`
-and no manifest.
+It sat inside a `try` with an empty `.catch`, so it failed **silently** for the app's entire
+life. The app looked fine and had no offline capability at all.
 
-That matters because CargoDecode's whole promise is "works with no signal", and the banner
-hands crew straight from one to the other.
-
-**Fix:** ship a real `sw.js` at `/Aero-Pay-Decoder/sw.js` registered with `{scope:'./'}`.
-Scope keeps it clear of CargoDecode's worker, which is scoped to `/AeroDecode/`.
-CargoDecode's `sw.js` is a working reference — it already handles the cases that matter
-(cache-first with background revalidate, required-entry install, a `?fresh=1` escape hatch,
-and separate deadlines for a first load and a background refresh).
+It now registers a real `./sw.js` at scope `./` — scoped so it stays clear of CargoDecode's
+worker at `/AeroDecode/` — caches its shell and the cdnjs pdf.js/xlsx libraries, and ships
+`version.txt` and `manifest.webmanifest`. Verified: the worker registers, takes control on
+reload, the full app renders with the server killed, and it self-updates to the next build.
 
 ## 5. The version string is the deploy mechanism — never edit a built page without it
 
@@ -115,59 +129,117 @@ Three things must move together, or an update reaches nobody:
 |---|---|
 | `var BUILD='…'` in `index.html` | what the running app believes it is |
 | `version.txt` | what the updater compares against |
-| `V='cargodecode-vNN-N'` in `sw.js` | the cache name; unchanged means the old page keeps being served |
+| `V='…'` in `sw.js` | the cache name; unchanged means the old page keeps being served |
 
-This already bit once. The Crew Pay Decoder banner was added to CargoDecode's `index.html`
-without bumping any of the three. GitHub Pages served the new file for weeks; every
-installed app compared `version.txt` to its own `BUILD`, saw the same string, concluded it
-was current, and never fetched. The banner was live and invisible.
+This has bitten twice.
 
-**Rule: any edit to a built `index.html` bumps `BUILD` in the same edit.** CargoDecode's
-`build.js` derives the other two from `BUILD` automatically — editing the built file by
-hand bypasses that, so do it by hand too.
+**Once as a silent no-op.** The Crew Pay Decoder banner was added to CargoDecode's
+`index.html` without bumping any of the three. GitHub Pages served the new file for weeks;
+every installed app compared `version.txt` to its own `BUILD`, saw the same string,
+concluded it was current, and never fetched. The banner was live and invisible.
 
-Pay Decoder now has all three. Run `node bump.js <n>` rather than editing them by hand.
-This bit a second time on 2026-12-17: the salt swap moved `BUILD` and `version.txt` to
-build 140 but left `V='paydecoder-build-138'` in `sw.js`. Nothing had shipped yet, so no
-user saw it, but a published build 140 would have told every phone an update was available
-and then served it the cached build-138 page forever. Caught before the push and realigned
-by bumping all three to 141.
+**Once as a near-miss that would have been worse.** The Pay Decoder salt change moved
+`BUILD` and `version.txt` to build 140 and left `V='paydecoder-build-138'` in `sw.js`.
+Published that way it would have told every phone an update was waiting and then served it
+the cached build-138 page forever. It was caught before the push and realigned at 141.
 
-## 6. Editing the same folders from two chats
+**Rule: bump only through the tooling.** `bump.js` in the Pay Decoder moves all three and
+refuses to write a page with a syntax error or a duplicate element id. Run `node bump.js <n>`;
+do not edit the three places by hand.
 
-Both repos are connected to both chats. Two chats writing the same file will clobber each
-other, and the loser never knows.
+**Gap: AeroDecode has no equivalent that works.** Its `build.js` derived the versions from a
+module tree that no longer exists (§8), so AeroDecode's three places are currently moved by
+hand on a 1.3 MB built page. Porting `bump.js` to it is the single highest-value piece of
+tooling work outstanding.
 
-**Rule: one app per chat.** The CargoDecode chat edits `AeroDecode/`. The Pay Decoder chat
-edits `Aero Pay Decoder/`. A change that spans both — the allowlist, the shared gate, the
-beacon — gets written by one chat and announced here.
+## 6. One writer at a time
 
-**Rule: read before you write.** Stage the file from disk, confirm the byte count matches
-what the stage reported, and only then edit. A copy taken before the bridge finished
-writing is short and looks complete — that happened today, and a 1.35 MB page came back
-15 KB truncated.
+Parallel edits from two sessions produced drifting build numbers, a stale-file rejection,
+and two gates that diverged. The agreed arrangement is that **one session holds the pen** on
+both repos and makes its edits in sequence; any other session is read-only — it may read,
+verify and report, but does not edit, commit or push.
+
+Worth being precise about the cause, because single ownership alone does not fix it: the
+collisions came from state living in a working tree and in chat memory instead of in a
+commit. Build 140 existed for hours as an uncommitted local edit that everyone believed was
+the live build, and it was never a commit at all. One session with one pen reproduces that
+failure exactly.
+
+**The discipline that actually prevents it:**
+
+- Never end a session with a dirty tree.
+- `git fetch && git status -sb` before the first edit of any session.
+- One change, one commit, pushed immediately. The gap between "edited" and "pushed" is
+  where both of the failures above lived.
+- Re-read before you write. Stage the file, confirm the byte count matches what the stage
+  reported, and only then edit — a copy taken before the bridge finished writing came back
+  15 KB short and looked complete.
+- Publish to Pages only by pushing. Nothing should reach the live site by any other route.
+- After every push, verify `raw.githubusercontent.com` first, then the live URL in a real
+  browser with a hard refresh.
 
 ## 7. Open items
 
-- ~~Pay Decoder: real service worker, `version.txt`, manifest, offline.~~ **Done, build 138.**
-  It now registers `./sw.js` at scope `./`, caches its shell and the cdnjs pdf.js/xlsx
-  libraries, and survives a reload with the network down. `version.txt` and
-  `manifest.webmanifest` added. Its updater was rebuilt to match CargoDecode's: it reads
-  `version.txt` rather than re-downloading 550 KB to find one string, it downloads the
-  replacement BEFORE discarding the cache, every fetch is time-boxed, and the loop guard is
-  a counter rather than a look at the address bar — the old `?v=` sniff would have frozen
-  updates permanently once that query got baked into an installed app's start URL.
-- `bump.js` added to the Pay Decoder repo. Run `node bump.js 139` instead of editing the
-  three version places by hand; it refuses to write a page with a syntax error or a
-  duplicate element id. CargoDecode has `build.js` for the same reason.
-- The two allowlists are byte-identical (`adc0f1bba1011b66`, 2,701 entries) but that was
-  checked by hashing the strings, not by resolving them against a seniority list. Whether
-  both lists cover the same 2,701 people cannot be proved without it.
-- CargoDecode `allow.json` is 30 hashes ahead of the October seniority list. Regenerating
-  revokes access for anyone who has left. Owner's call — and both repos change together.
-- Cross-links exist both ways: CargoDecode -> `../Aero-Pay-Decoder/` (banner under the
-  header), Pay Decoder -> `../AeroDecode/` (back-link under its nav). An earlier draft of
-  this file said the promotion was one-way; that was wrong.
-- Pay Decoder footer now carries the same support route as CargoDecode (Report an issue,
-  Suggest a feature, Sign out, build stamp, CargoAeroData@gmail.com) as of build 138.
-  Its footer "Report an issue" drives the app's OWN reporter, which can attach audit data.
+- **Port `bump.js` to AeroDecode** so its three version places cannot drift (§5).
+- **AeroDecode's allowlist and the roster** — the two apps match each other, but neither has
+  been resolved back to a seniority list (§2).
+- **`masterHashes` in the Pay Decoder** — decide whether the owner code should open the pay
+  app, rather than leaving it as a side effect (§2).
+- Closed 2026-12-17: ULR duty limits (commit `d01441e`) — the app assumed 20 h operational
+  for a four-person crew where 12.D.1.c.v allows 22 h; reported by a user by email.
+- Closed 2026-12-17: allowlists regenerated to 2,671 in both repos in step.
+- Closed at build 138: Pay Decoder service worker, `version.txt`, manifest, offline.
+- Cross-links exist both ways: CargoDecode → `../Aero-Pay-Decoder/` (banner under the
+  header), Pay Decoder → `../AeroDecode/` (back-link under its nav).
+- Pay Decoder's footer carries the same support route as CargoDecode — report an issue,
+  suggest a feature, sign out, build stamp, CargoAeroData@gmail.com. Its "Report an issue"
+  drives the pay app's own reporter, which can attach audit data.
+
+## 8. Hard-won facts a fresh session will not know
+
+**AeroDecode's module tree is gone.** `index.html` is ~1.3 MB and is now edited as a built
+page by hand. `build.js`, `shell.html` and the 13 modules were lost when a container was
+replaced, and were not recovered. Anything that reads like "regenerate from source" is not
+available; there is no source but the built page.
+
+**Why the v22.7 update button failed for every user.** `fetchNewPage()` is a programmatic
+fetch, not a navigation, so it fell to the service worker's catch-all on an 8-second
+deadline. Measured: failed at 8,007 ms through the worker, succeeded at 12,024 ms without
+it, succeeded at 12,022 ms after the fix. The fix is the line in `sw.js` that lets the app's
+own page pass through when it is fetched by script rather than navigated to:
+
+```js
+if(!isDoc && (url.pathname===base || url.pathname===base+'index.html')) return;
+```
+
+Do not remove it. The failure self-heals on the next open, because `sw.js` itself is always
+fetched by the browser and never through the worker.
+
+**The kill switch fails open, by design.** Both apps fetch `kill.txt` on every open and
+again on visibility change. A missing file, a non-OK response, or any network error is
+treated as *not killed*; only a first line of `on`/`1`/`kill`/`true`/`yes` suspends the app.
+Both service workers treat `kill.txt` and `version.txt` as network-only — a cached kill
+switch is not a kill switch. Offline devices cannot be reached at all.
+
+**The device bridge silently no-ops on the first write to an existing file.** Proved with a
+44-byte probe: a new file lands first time; an existing one gets a fresh mtime and keeps its
+old content. A retry lands it. Always commit, re-stage, and compare bytes.
+
+**Line endings differ between the working tree and the blobs.** AeroDecode's `index.html`
+has been committed both as LF and checked out as CRLF, which makes the file appear to grow
+or shrink by ~15 KB with no content change. Judge changes by `git diff --stat`, never by
+file size.
+
+**Automated fetchers can serve stale snapshots of the live Pages URLs.** On 2026-12-19 a
+fetch of the CargoDecode page returned an "Access suspended" screen from a period when
+`kill.txt` was `on`, while the repo's `kill.txt` read `off`; a fetch of the Pay Decoder page
+returned build 140 two days after 141 and 142 shipped. An earlier note in this file inferred
+from that that something was publishing to Pages outside of git. There is no evidence for
+that in the history, and the stale-snapshot explanation fits everything observed. **Verify
+the live site in a real browser, not through a fetching tool.**
+
+**Data handling.** `allow.json` carries salted hashes only — never raw employee numbers. The
+seniority list, the CBA, and uploaded crew schedules are never committed and never bundled;
+only extracted limit values live in `cba.js`. The owner override is stored as a hash, never
+as plaintext. Calendar import reads only entries stamped by the crew app; personal events
+never leave the device. Source zips are gitignored and never published.
